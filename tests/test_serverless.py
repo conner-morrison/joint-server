@@ -1173,7 +1173,7 @@ class ServerlessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((people[ids["zachary"]], people[ids["nobody"]]), ("Zachary", None))
         _, kinds = await self.call("GET", "/api/kinds")
         self.assertEqual(next(k for k in kinds if k["kind"] == "upwork-handler")["people"],
-                         ["Zachary", "Connor"])
+                         ["Zachary", "Connor", "Michael"])
 
     async def test_a_proposal_handed_to_an_upwork_handler_is_marked_fetched(self) -> None:
         """Taken is fetched: the server answers the proposal with a mark from

@@ -92,7 +92,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "repeats": False, "chats_hear": False, "sends_to": [],
         # Each proposal is written for one person's account, and goes to the
         # handler working that account.
-        "people": ["Zachary", "Connor"],
+        "people": ["Zachary", "Connor", "Michael"],
         # Handed a proposal is fetched: the server marks it, and no handler is
         # handed one already fetched.
         "marks_taken": True, "skips_fetched": True,

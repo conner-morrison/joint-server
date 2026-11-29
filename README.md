@@ -412,7 +412,7 @@ will (`DELETE /{ws}/api/channels/{name}/messages/{seq}`).
 ## A proposal goes to its person's handler
 
 A proposal is written for one person's account and says so in `person`
-(`"Zachary"`, `"Connor"`). An **Upwork handler** works one account: in each
+(`"Zachary"`, `"Connor"`, `"Michael"`). An **Upwork handler** works one account: in each
 channel it has a person instead of a turn, set in its settings (⚙), and it is
 handed only the messages whose `person` is that person (case and spaces aside).
 With no person set it is handed none of them, since a proposal sent from the
