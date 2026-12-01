@@ -364,10 +364,15 @@ def taken_mark(g: str) -> str:
     """SQL true for a mark the server made when it handed a message over. It
     is for the console to show, not work for anyone. Takes one parameter,
     MARKS_TAKEN."""
-    return f"""({g}.body ? 'reply_to' AND {g}.body->>'status' = 'fetched'
+    # Known by the id the server gave it, not by what it says: a handler's own
+    # `fetched` mark says the same thing and still reaches everyone.
+    # COALESCE because a message with no id compares as unknown, not false, and
+    # NOT unknown would drop it from every delivery.
+    return f"""COALESCE({g}.body ? 'reply_to'
+            AND {g}.client_id = 'fetched-' || {g}.channel || '-' || ({g}.body->>'reply_to')
             AND EXISTS (SELECT 1 FROM workers tw
                          WHERE tw.workspace = {g}.workspace AND tw.worker_id = {g}.sender
-                           AND tw.kind = ANY(%s)))"""
+                           AND tw.kind = ANY(%s)), FALSE)"""
 
 
 # The kinds that work for one person, and are handed only what names them.

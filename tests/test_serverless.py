@@ -1250,7 +1250,6 @@ class ServerlessTest(unittest.IsolatedAsyncioTestCase):
             await self.mark(ws, seqs[n])
         # Handlers read from the head until now: none of the old leads is theirs.
         for h in ("h1", "h2"):
-            _, said = await self.call("GET", f"/{ws}/messages", token=ids[h])
             await self.call("POST", f"/{ws}/ack", {"channel": "leads", "seq": seqs[-1] + 10},
                             token=ids[h])
         # Stored more than a minute ago, so the queue may start past them.
@@ -1266,13 +1265,20 @@ class ServerlessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(queue_from(), seqs[2] - 1, "the queue did not start at the first lead to do")
         self.assertEqual(await self.taken(ws, ids["h1"]), ["https://li/2", "https://li/4", "https://li/5"])
-        # Lead 2 fetched and acknowledged: the queue moves on to lead 4.
-        await self.call("POST", f"/{ws}/publish", {"channel": "leads", "body": {
-            "status": "fetched", "reply_to": seqs[2]}}, token=ids["h1"])
-        await self.call("POST", f"/{ws}/ack", {"channel": "leads", "seq": seqs[2]}, token=ids["h1"])
+        # Handed is fetched: each is marked by the handler that took it, at once.
+        _, rows = await self.call("GET", f"/{ws}/api/channels/leads/messages?after=0&limit=50",
+                                  token="hunter2")
+        marked = {m["body"]["reply_to"]: m["body"].get("by") for m in rows if "reply_to" in m["body"]}
+        self.assertEqual({n: marked.get(seqs[n]) for n in (2, 4, 5)},
+                         {2: "handler-1", 4: "handler-1", 5: "handler-1"})
+        # Never acknowledged and long past the lease: still nobody else's.
+        _server.psql(f"UPDATE claims SET handed_at = handed_at - 3600 WHERE workspace = '{ws}';")
         _server.psql(f"UPDATE messages SET ts = ts - 120 WHERE workspace = '{ws}';")
-        self.assertEqual(await self.taken(ws, ids["h1"]), ["https://li/4", "https://li/5"])
-        self.assertEqual(queue_from(), seqs[4] - 1)
+        self.assertEqual(await self.taken(ws, ids["h2"]), [])
+        # And the queue remembers it is past all of them.
+        self.assertGreaterEqual(queue_from(), seqs[5])
+        await self.lead(ws, ids, 6)
+        self.assertEqual(await self.taken(ws, ids["h2"]), ["https://li/6"])
 
     async def test_the_console_deletes_an_item_with_its_marks(self) -> None:
         """Gone for good: never handed out, its marks with it, and nothing else

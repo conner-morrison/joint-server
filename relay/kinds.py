@@ -84,6 +84,9 @@ KINDS: dict[str, dict[str, Any]] = {
         "takes_turns": True,
         # A lead fetched by another handler, or marked fetched by hand, is done.
         "skips_fetched": True,
+        # Handed a lead is fetched, marked at once: no second handler is ever
+        # handed it, even when the first is slow or never reports back.
+        "marks_taken": True,
     },
     "upwork-handler": {
         "label": "Upwork handler",

@@ -405,6 +405,13 @@ made by hand - nor the marks themselves. That holds with or without a queue,
 and a lead held by a taker and then marked is not handed back to it. Sending
 one again by hand from the console still delivers it.
 
+**Handed is fetched.** The moment a lead is handed to a LinkedIn handler, the
+server marks it fetched for that handler (`{"status": "fetched", "reply_to":
+<seq>, "by": <handler>}`). So no second handler is handed it, however slow the
+first is or whether it ever reports back - a lead that fails is done too. The
+mark is for the console; no worker is handed it. The handler's own mark, if it
+posts one, still reaches everyone.
+
 In the console, a lead card has **Copy LinkedIn URL** and **Mark fetched**,
 which replies `fetched manually` with `reply_to` set to that lead.
 **Last fetched**, in the channel panel, loads back as far as it needs to and
