@@ -1304,7 +1304,8 @@ function renderChannelHead() {
                  title: "On, each message goes to one taker instead of to every member. Takers "
                       + "are the members with a turn (set in a member's settings): the first in "
                       + "line that is idle takes up to 10, and the next takes what is left. "
-                      + "Everyone else still hears everything." },
+                      + "Everyone else still hears everything. With a LinkedIn handler in the "
+                      + "channel, it starts at the first lead nobody has fetched, oldest first." },
       h("input", {
         type: "checkbox", ...(ch.queue ? { checked: true } : {}),
         onchange: (e) => setQueue(ch.name, e.target.checked),

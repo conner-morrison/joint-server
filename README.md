@@ -386,8 +386,13 @@ handed to one taker at a time, up to 10 at once (`RELAY_QUEUE_BATCH`):
 - **A taker's own posts are not work.** What a handler says about a lead - a
   `fetched` mark - reaches the other members as in any room, and never another
   taker, which would read it as a lead.
-- **It starts at the head.** Turning it on queues what is posted from then on;
-  turning it off starts every taker from that moment.
+- **It starts at the head** - or, with a LinkedIn handler in the channel, at
+  the first lead nobody has fetched, so the handlers work through the backlog
+  oldest first. Turning it off starts every taker from that moment.
+- **It remembers how far it has got.** Each time a taker asks, the queue's
+  start moves past everything done - fetched, acknowledged, or a taker's own
+  word - so it never searches from the beginning again. It never moves past a
+  message stored in the last minute, which may still be committing.
 
 Workers need no change: they poll and acknowledge as they always did. Naming a
 worker a **LinkedIn handler** gives it the next turn in each of its channels.

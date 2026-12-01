@@ -1324,6 +1324,35 @@ class WorkspaceStore:
             "UPDATE channels SET reads_jobs = %s WHERE workspace = %s AND name = %s",
             (reads, self.slug, channel)) > 0
 
+    async def _frontier(self, conn: Any, channel: str, after: int) -> int:
+        """How far a queue can start from: past everything above `after` that
+        no taker will ever be handed - fetched, already acknowledged, or a
+        taker's own word - up to the first message still to do.
+
+        Never past a message stored in the last minute. A seq is taken before
+        its message commits, so a lower one can still be on its way; a minute
+        is far longer than any insert takes.
+        """
+        row = await (await conn.execute(f"""
+            SELECT (SELECT MIN(g.seq) FROM messages g
+                     WHERE g.workspace = %s AND g.channel = %s AND g.seq > %s
+                       AND NOT ({settled("g")}
+                                OR EXISTS (SELECT 1 FROM claims k
+                                            WHERE k.workspace = g.workspace AND k.channel = g.channel
+                                              AND k.seq = g.seq AND k.acked_at IS NOT NULL)
+                                OR EXISTS (SELECT 1 FROM members s
+                                            WHERE s.workspace = g.workspace AND s.channel = g.channel
+                                              AND s.worker_id = g.sender AND s.priority IS NOT NULL)))
+                   AS first_open,
+                   (SELECT MAX(g.seq) FROM messages g
+                     WHERE g.workspace = %s AND g.channel = %s AND g.seq > %s AND g.ts <= %s)
+                   AS settled_upto""",
+            (self.slug, channel, after, self.slug, channel, after, time.time() - 60))).fetchone()
+        upto = after if row["settled_upto"] is None else int(row["settled_upto"])
+        if row["first_open"] is not None:
+            upto = min(upto, int(row["first_open"]) - 1)
+        return max(after, upto)
+
     async def set_queue(self, channel: str, on: bool) -> bool:
         """Whether each message here is handed to one taker rather than to
         every member.
@@ -1332,11 +1361,21 @@ class WorkspaceStore:
         room and may already have been handed to every taker. Off, every taker
         starts from now as well, for the same reason the other way round -
         below the head is what the queue already shared out.
+
+        Where a member is a handler that skips what is fetched, the queue
+        starts instead at the first lead nobody has fetched: a fetched one is
+        done whoever was handed it, and one that is not is still to do.
         """
         head = await self.head()
         await self.store.ready()
         async with self.store.pool.connection() as conn:
             async with conn.transaction():
+                if on and await (await conn.execute("""
+                        SELECT 1 FROM members m JOIN workers w
+                            ON w.workspace = m.workspace AND w.worker_id = m.worker_id
+                         WHERE m.workspace = %s AND m.channel = %s AND w.kind = ANY(%s)
+                         LIMIT 1""", (self.slug, channel, SKIPS_FETCHED))).fetchone():
+                    head = await self._frontier(conn, channel, 0)
                 cur = await conn.execute(
                     "UPDATE channels SET queue_from = "
                     + ("COALESCE(queue_from, %s)" if on else "NULL")
@@ -1431,13 +1470,22 @@ class WorkspaceStore:
                     "SELECT seq FROM claims WHERE workspace = %s AND channel = %s "
                     "   AND worker_id = %s AND acked_at IS NULL ORDER BY seq",
                     (self.slug, channel, worker_id))).fetchall()
-                if held:
-                    return [int(r["seq"]) for r in held]
                 me = await (await conn.execute("""
                     SELECT m.priority, c.queue_from FROM members m
                       JOIN channels c ON c.workspace = m.workspace AND c.name = m.channel
                      WHERE m.workspace = %s AND m.channel = %s AND m.worker_id = %s""",
                     (self.slug, channel, worker_id))).fetchone()
+                if me is not None and me["queue_from"] is not None:
+                    # Remembered: the queue starts past what is done, so the
+                    # next look begins at the first lead still to do, not at
+                    # the start.
+                    queue_from = await self._frontier(conn, channel, int(me["queue_from"]))
+                    if queue_from > me["queue_from"]:
+                        await conn.execute(
+                            "UPDATE channels SET queue_from = %s WHERE workspace = %s AND name = %s",
+                            (queue_from, self.slug, channel))
+                if held:
+                    return [int(r["seq"]) for r in held]
                 if me is None or me["priority"] is None or me["queue_from"] is None:
                     return []
                 ahead = await (await conn.execute("""
@@ -1460,7 +1508,7 @@ class WorkspaceStore:
                      WHERE {QUEUED}
                      ORDER BY g.seq LIMIT %s
                     RETURNING seq""",
-                    (worker_id, now, self.slug, channel, me["queue_from"], worker_id,
+                    (worker_id, now, self.slug, channel, queue_from, worker_id,
                      worker_id, limit))).fetchall()
                 if rows:
                     # Whoever is behind this one and waiting looks again: if

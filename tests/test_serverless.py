@@ -1230,6 +1230,50 @@ class ServerlessTest(unittest.IsolatedAsyncioTestCase):
         by = {r["worker_id"]: r for r in rows}
         self.assertEqual((by[ids["h1"]]["holding"], by[ids["h2"]]["waiting"]), (1, 0))
 
+    async def test_handlers_start_from_the_first_lead_nobody_fetched(self) -> None:
+        """Leads posted while the channel was a room, some fetched and some
+        not. Turned into a queue, it starts at the first one nobody fetched -
+        not at the head - and remembers how far it has got, so the next look
+        starts there rather than at the beginning."""
+        ws = await self.workspace()
+        await self.call("POST", f"/{ws}/api/channels", {"name": "leads"}, token="hunter2")
+        ids = {"harvester": await self.enrol(ws, "harvester"),
+               "h1": await self.enrol(ws, "handler-1"), "h2": await self.enrol(ws, "handler-2")}
+        for who, worker in ids.items():
+            await self.call("PUT", f"/{ws}/api/channels/leads/members/{worker}", {}, token="hunter2")
+            await self.call("GET", f"/{ws}/messages", token=worker)
+            if who != "harvester":
+                await self.call("POST", f"/{ws}/api/workers/{worker}/kind",
+                                {"kind": "linkedin-handler"}, token="hunter2")
+        seqs = [await self.lead(ws, ids, n) for n in range(6)]
+        for n in (0, 1, 3):
+            await self.mark(ws, seqs[n])
+        # Handlers read from the head until now: none of the old leads is theirs.
+        for h in ("h1", "h2"):
+            _, said = await self.call("GET", f"/{ws}/messages", token=ids[h])
+            await self.call("POST", f"/{ws}/ack", {"channel": "leads", "seq": seqs[-1] + 10},
+                            token=ids[h])
+        # Stored more than a minute ago, so the queue may start past them.
+        _server.psql(f"UPDATE messages SET ts = ts - 120 WHERE workspace = '{ws}';")
+
+        def queue_from() -> int:
+            out = _server.psql(f"SELECT queue_from FROM channels WHERE workspace = '{ws}' "
+                               "AND name = 'leads';")
+            return int(next(line for line in out.split() if line.strip().isdigit()))
+
+        status, _ = await self.call("POST", f"/{ws}/api/channels/leads/queue", {"on": True},
+                                    token="hunter2")
+        self.assertEqual(status, 200)
+        self.assertEqual(queue_from(), seqs[2] - 1, "the queue did not start at the first lead to do")
+        self.assertEqual(await self.taken(ws, ids["h1"]), ["https://li/2", "https://li/4", "https://li/5"])
+        # Lead 2 fetched and acknowledged: the queue moves on to lead 4.
+        await self.call("POST", f"/{ws}/publish", {"channel": "leads", "body": {
+            "status": "fetched", "reply_to": seqs[2]}}, token=ids["h1"])
+        await self.call("POST", f"/{ws}/ack", {"channel": "leads", "seq": seqs[2]}, token=ids["h1"])
+        _server.psql(f"UPDATE messages SET ts = ts - 120 WHERE workspace = '{ws}';")
+        self.assertEqual(await self.taken(ws, ids["h1"]), ["https://li/4", "https://li/5"])
+        self.assertEqual(queue_from(), seqs[4] - 1)
+
     async def test_the_console_deletes_an_item_with_its_marks(self) -> None:
         """Gone for good: never handed out, its marks with it, and nothing else
         touched."""
