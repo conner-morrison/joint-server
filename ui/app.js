@@ -2191,7 +2191,14 @@ function thread(messages) {
       continue;
     }
     if (!replies.has(source.seq)) replies.set(source.seq, []);
-    replies.get(source.seq).push(m);
+    // One answer per worker per item: what it said last. The mark the server
+    // makes when it hands a lead over and the handler's own report are the
+    // same answer, and two of them read as the lead fetched twice.
+    const list = replies.get(source.seq);
+    const before = answers === null ? -1
+      : list.findIndex((r) => r.sender === m.sender && replyToOf(r.body) === answers);
+    if (before >= 0) list.splice(before, 1);
+    list.push(m);
   }
   return { top, replies };
 }

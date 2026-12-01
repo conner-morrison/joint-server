@@ -2019,6 +2019,19 @@ class WorkspaceStore:
                     (self.slug, channel, sender, client_id, key, thread,
                      json.dumps(body), time.time() if ts is None else ts))
                 row = await cur.fetchone()
+                # A handler's own answer about a lead takes the place of the
+                # mark the server made for it on handing the lead over: one
+                # answer, not the lead fetched twice. The lead stays answered
+                # throughout, because both happen here or neither does.
+                answers = body.get("reply_to") if isinstance(body, dict) else None
+                placeholder = f"fetched-{channel}-{answers}"
+                if ((isinstance(answers, int) and not isinstance(answers, bool))
+                        or (isinstance(answers, str) and answers.isdigit())) \
+                        and client_id != placeholder:
+                    await conn.execute(
+                        "DELETE FROM messages WHERE workspace = %s AND channel = %s "
+                        "   AND sender = %s AND client_id = %s",
+                        (self.slug, channel, sender, placeholder))
                 await self._trim(conn, channel)
                 # Announced in the same transaction as the insert, so nobody is
                 # ever told about a message that then fails to commit.

@@ -1271,6 +1271,14 @@ class ServerlessTest(unittest.IsolatedAsyncioTestCase):
         marked = {m["body"]["reply_to"]: m["body"].get("by") for m in rows if "reply_to" in m["body"]}
         self.assertEqual({n: marked.get(seqs[n]) for n in (2, 4, 5)},
                          {2: "handler-1", 4: "handler-1", 5: "handler-1"})
+        # The handler's own report on lead 2 takes the place of the server's
+        # mark: one answer under the lead, not two.
+        await self.call("POST", f"/{ws}/publish", {"channel": "leads", "body": {
+            "status": "fetched", "reply_to": seqs[2], "name": "Two"}}, token=ids["h1"])
+        _, rows = await self.call("GET", f"/{ws}/api/channels/leads/messages?after=0&limit=50",
+                                  token="hunter2")
+        answers = [m["body"] for m in rows if m["body"].get("reply_to") == seqs[2]]
+        self.assertEqual(answers, [{"status": "fetched", "reply_to": seqs[2], "name": "Two"}])
         # Never acknowledged and long past the lease: still nobody else's.
         _server.psql(f"UPDATE claims SET handed_at = handed_at - 3600 WHERE workspace = '{ws}';")
         _server.psql(f"UPDATE messages SET ts = ts - 120 WHERE workspace = '{ws}';")

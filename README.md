@@ -409,8 +409,10 @@ one again by hand from the console still delivers it.
 server marks it fetched for that handler (`{"status": "fetched", "reply_to":
 <seq>, "by": <handler>}`). So no second handler is handed it, however slow the
 first is or whether it ever reports back - a lead that fails is done too. The
-mark is for the console; no worker is handed it. The handler's own mark, if it
-posts one, still reaches everyone.
+mark is for the console; no worker is handed it. The handler's own answer
+about the lead, if it posts one, takes its place - one answer under the lead,
+not two - and still reaches everyone. The console shows one answer per worker
+under each card: the last it gave.
 
 In the console, a lead card has **Copy LinkedIn URL** and **Mark fetched**,
 which replies `fetched manually` with `reply_to` set to that lead.
